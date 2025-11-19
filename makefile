@@ -1,10 +1,11 @@
-.PHONY: build debug profile clean 
+.PHONY: all build debug profile clean run 
 
 CMAKE := cmake
 
 BUILD_DIR := build
 BENCHMARK_DIR := benchmark_results
 
+all: clean build run
 
 # 在 Makefile 中，每一行指令都在一个独立的子进程中执行，前面执行的会失效，比如cd
 # -p: 如果目录已经存在，它会静默成功  @: 终端不会回显命令本身，只会输出命令执行后的结果
@@ -12,6 +13,7 @@ build:
 	@mkdir -p $(BUILD_DIR)
 	@cd $(BUILD_DIR) && $(CMAKE) -DCMAKE_BUILD_TYPE=Release ..
 	@$(MAKE) -C $(BUILD_DIR)    
+
 debug:
 	@mkdir -p $(BUILD_DIR)
 	@cd $(BUILD_DIR) && $(CMAKE) -DCMAKE_BUILD_TYPE=Debug ..
@@ -19,8 +21,10 @@ debug:
 
 profile: 
 	@mkdir -p $(BENCHMARK_DIR)
-	@ncu --set full --import-source yes --export $(BENCHMARK_DIR)/kernel_$(KERNEL) --force-overwrite $(BUILD_DIR)/runner $(KERNEL) 1 4096 4096 4096
+	@sudo $(which ncu) --set full --import-source yes --export $(BENCHMARK_DIR)/kernel_$(KERNEL) --force-overwrite $(BUILD_DIR)/runner $(KERNEL) 1 4096 4096 4096
 
 clean:
 	@rm -rf $(BUILD_DIR)
 
+run:
+	@$(BUILD_DIR)/runner 1 5 4096 4096 4096

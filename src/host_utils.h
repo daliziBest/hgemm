@@ -16,25 +16,23 @@
     cudaError_t error = status;                                                \
     if (error != cudaSuccess) {                                                \
       std::cerr << "Got bad cuda status: " << cudaGetErrorString(error)        \
-                << " at line: " << __LINE__ << std::endl;                      \
+                << " at line: " << __LINE__                                    \
+                << " in file: " << __FILE__ << std::endl;                      \
       std::exit(EXIT_FAILURE);                                                 \
     }                                                                          \
   }
 
-struct DeviceHgemmParams {
+
+struct HgemmParams {
   half *A;
   half *B;
   half *C;
   half *D;
   float alpha;
   float beta;
-  unsigned int M;
-  unsigned int N;
-  unsigned int K;
-};
-
-struct HgemmParams {
-  DeviceHgemmParams device_params;
+  uint32_t M;
+  uint32_t N;
+  uint32_t K;
   half *host_A;
   half *host_B;
   half *host_C;
@@ -70,8 +68,8 @@ struct KernelTimer // 成员默认public
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
 
-  double logKernelStats(const unsigned int M, const unsigned int N,
-                        const unsigned int K) {
+  double logKernelStats(const uint32_t M, const uint32_t N,
+                        const uint32_t K) {
     double avg_time_ms = getAvgTime();
     double total_flops = 2.0 * M * N * K;
     double gflops_per_sec = (total_flops) / (avg_time_ms * 1.0e6);
@@ -88,10 +86,9 @@ struct KernelTimer // 成员默认public
   }
 };
 
-inline half rand_half(float LO = -1.0f, float HI = 1.0f) {
-  float r = LO + static_cast<float>(rand()) /
-                     (static_cast<float>(RAND_MAX) / (HI - LO));
-  return __float2half(r);
-}
 
-HgemmParams hgemm_setup(unsigned int M, unsigned int N, unsigned int K, float alpha = 0.7, float beta = 0.3);
+half rand_half(float LO = -1.0f, float HI = 1.0f);
+HgemmParams hgemm_setup(uint32_t M, uint32_t N, uint32_t K, float alpha = 0.7, float beta = 0.3);
+bool hgemm_verify(HgemmParams hgemm_params);
+void host_hgemm(HgemmParams params);
+bool elementwise_isclose(half* a, half* b, int size, float atol = 1e-4);

@@ -1,0 +1,57 @@
+#pragma once
+
+#include <cuda_fp16.h>
+
+
+template <int DST_ROW, int DST_COL, int THREAD_SIZE>
+__device__ void tileMemcpy(
+    half* src,
+    half* dst,
+    uint32_t src_stride,
+    uint32_t tid
+)
+{ 
+    // 每个线程一次负责移动一个元素
+    const int num_elems = 1;
+    const int num_iters = DST_ROW * DST_COL / (THREAD_SIZE * num_elems);
+
+    for (int iter = 0; iter < num_iters; iter++) {
+        const int idx = (iter * THREAD_SIZE + tid) * num_elems;
+        const int row = idx / DST_COL;
+        const int col = idx % DST_COL;
+        
+        dst[row * DST_COL + col] = src[row * src_stride + col];
+    }
+}
+
+// 数组引用保留维度信息, 编译器会严格检查传入的实参
+__device__ void gmem2rmem_m16n8(
+    half* mma_tile,
+    uint32_t (&reg)[2],
+    uint32_t src_stride,
+    uint32_t lane_id
+)
+{
+    const uint32_t row_offset = lane_id / 4;
+    const uint32_t col_offset = lane_id % 4 * 2;
+    half* src = mma_tile + row_offset * src_stride + col_offset;
+    reg[0] = reinterpret_cast<uint32_t*>(src)[0];
+    src += 8 * src_stride;
+    reg[1] = reinterpret_cast<uint32_t*>(src)[0];
+}
+
+
+__device__ void rmem2gmem_m16n8(
+    half* mma_tile,
+    uint32_t (&reg)[2],
+    uint32_t dst_stride,
+    uint32_t lane_id
+)
+{
+    const uint32_t row_offset = lane_id / 4;
+    const uint32_t col_offset = lane_id % 4 * 2;
+    half* dst = mma_tile + row_offset * dst_stride + col_offset;
+    reinterpret_cast<uint32_t*>(dst)[0] = reg[0];
+    dst += 8 * dst_stride;
+    reinterpret_cast<uint32_t*>(dst)[0] = reg[1];
+}

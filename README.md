@@ -5,12 +5,13 @@ Nvidia T4 GPU, compile with CUDA 12.8
 
 
 # benchmark
-
 `make build`
-
 `./build/runner 99 20 4096 4096 4096`
 
 
 # profile
-`make profile KERNEL=99`
+`make profile KERNEL=1`
+
+# version 1
+tile结构见tile_arch.png
 
