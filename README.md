@@ -15,3 +15,6 @@ Nvidia T4 GPU, compile with CUDA 12.8
 # version 1
 tile结构见tile_arch.png
 
+# version 2
+循环展开+向量化访问(float4)
+

@@ -2,9 +2,9 @@
 #include <iostream>
 
 #include "host_utils.h"
+#include "kernel_launch.h"
 
-void cublas_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs);
-void kernel_1_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs);
+
 
 int main(int argc, char **argv) {
   if (argc != 6) {
@@ -26,12 +26,18 @@ int main(int argc, char **argv) {
   assert(kernel_id != 99 && hgemm_verify(hgemm_params));
   
   switch (kernel_id) {
-    case 1:
-      kernel_1_launch(hgemm_params, timer, num_iterations);
-      break;
     case 99:
       cublas_launch(hgemm_params, timer, num_iterations);
       break;
+    case 1:
+      kernel_1_launch(hgemm_params, timer, num_iterations);
+      break;
+    case 2:
+      kernel_2_launch(hgemm_params, timer, num_iterations);
+      break;
+    default:
+      std::cerr << "Invalid kernel_id: " << kernel_id << std::endl;
+      return 1;
   }
 
   return 0;

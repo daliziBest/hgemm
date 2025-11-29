@@ -1,0 +1,11 @@
+#pragma once
+
+#include <cstdint>
+
+#include "host_utils.h"
+
+
+
+void cublas_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs);
+void kernel_1_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs);
+void kernel_2_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs);

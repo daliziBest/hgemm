@@ -21,10 +21,10 @@ debug:
 
 profile: 
 	@mkdir -p $(BENCHMARK_DIR)
-	@sudo $(which ncu) --set full --import-source yes --export $(BENCHMARK_DIR)/kernel_$(KERNEL) --force-overwrite $(BUILD_DIR)/runner $(KERNEL) 1 4096 4096 4096
+	@sudo /usr/local/cuda/bin/ncu --set full --import-source yes --export $(BENCHMARK_DIR)/kernel_$(KERNEL) --force-overwrite $(BUILD_DIR)/runner $(KERNEL) 1 4096 4096 4096
 
 clean:
 	@rm -rf $(BUILD_DIR)
 
 run:
-	@$(BUILD_DIR)/runner 1 5 4096 4096 4096
+	@$(BUILD_DIR)/runner $(KERNEL) 10 4096 4096 4096

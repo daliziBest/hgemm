@@ -9,7 +9,7 @@ endif()
 find_package(CUDAToolkit REQUIRED)
 set(CMAKE_CUDA_ARCHITECTURES 120)
 
-add_library(kernel_launch STATIC src/cublas_launch.cu src/host_utils.cpp src/kernel1.cu)
+add_library(kernel_launch STATIC src/host_utils.cpp src/cublas_launch.cu src/kernel1.cu src/kernel2.cu)
 target_link_libraries(kernel_launch PRIVATE CUDA::cublas CUDA::cudart)
 target_compile_options(kernel_launch PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xptxas -dlcm=cg>) # 关闭L1,仅用L2 cache
 target_compile_options(kernel_launch PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)

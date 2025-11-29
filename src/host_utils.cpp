@@ -1,9 +1,9 @@
 #include "host_utils.h"
+#include "kernel_launch.h"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
-void cublas_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs);
 
 half rand_half(float LO, float HI) {
   float r = LO + static_cast<float>(rand()) / (static_cast<float>(RAND_MAX) / (HI - LO));

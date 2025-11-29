@@ -4,6 +4,7 @@
 #include <iostream> // std::cerr
 #include <cstdlib> // std::exit
 #include <cuda_fp16.h>
+#include <cstdint>
 #include <vector>
 #include <utility> // std::pair
 #include <thread>
