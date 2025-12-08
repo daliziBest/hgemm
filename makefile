@@ -8,6 +8,7 @@ BENCHMARK_DIR := benchmark_results
 all: clean build run
 
 # 在 Makefile 中，每一行指令都在一个独立的子进程中执行，前面执行的会失效，比如cd
+# target下面的命令必须用tab缩进，否则无法识别
 # -p: 如果目录已经存在，它会静默成功  @: 终端不会回显命令本身，只会输出命令执行后的结果
 build:
 	@mkdir -p $(BUILD_DIR)

@@ -9,3 +9,4 @@
 void cublas_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs);
 void kernel_1_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs);
 void kernel_2_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs);
+void kernel_3_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs);
