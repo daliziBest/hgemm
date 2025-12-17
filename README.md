@@ -6,7 +6,7 @@ Nvidia T4 GPU, compile with CUDA 12.8
 
 # benchmark
 `make build`
-`./build/runner 99 20 4096 4096 4096`
+`make run KERNEL=3`
 
 
 # profile
@@ -16,5 +16,42 @@ Nvidia T4 GPU, compile with CUDA 12.8
 tile结构见tile_arch.png
 
 # version 2
-循环展开+向量化访问(float4)
+gmem to smem：循环展开+向量化访问(float4)
+
+# version 3
+swizzle 
+
+# version 4
+overlap：目前gmem to smem是阻塞的，无法overlap，pipeline会卡住
+
+将gmem to smem拆分成两阶段。第一阶段是gmem to rmem，第二阶段是rmem to smem
+
+然后将计算部分插入这两个阶段之间
+
+代码结构
+```
+load 0th block_k to smem
+预分配rmem
+for block_k
+    sync
+    rmem = gmem[next block_k]
+    compute on smem
+    sync
+    smem = rmem  
+```
+如果此时加入double buffer可减少一个sync
+
+代码结构
+```
+load 0th block_k to smem0
+预分配rmem
+for block_k
+    sync
+    rmem = gmem[next block_k]
+    compute on smem0
+    1smem = rmem  
+```
+
+
+
 

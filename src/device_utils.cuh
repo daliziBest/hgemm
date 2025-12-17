@@ -131,3 +131,42 @@ __device__ void tileMemcpyVecSwizzle(
         );
     }
 }
+
+// src_stride in float4
+template <int NUM_ITER, int STEP_ROW, int THREAD_NUM_PER_LINE>
+__device__ void gmem2rmem_block(
+    float4* src,
+    float4 (&dst)[NUM_ITER],
+    uint32_t src_stride_in_float4,
+    int tid
+)
+{
+    int row_offset = tid / THREAD_NUM_PER_LINE;
+    int col_offset = tid % THREAD_NUM_PER_LINE;
+    for (int iter = 0; iter < NUM_ITER; iter++) {
+        dst[iter] = src[row_offset * src_stride_in_float4 + col_offset];
+        row_offset += STEP_ROW;
+    }
+}
+
+// DST_COL in float4
+template <int NUM_ITER, int STEP_ROW, int DST_COL>
+__device__ void rmem2smem_block(
+    float4 (&src)[NUM_ITER],
+    uint32_t dst,
+    int tid
+)
+{
+    int row_offset = tid / DST_COL;
+    int col_offset = tid % DST_COL;
+    for (int iter = 0; iter < NUM_ITER; iter++) {
+        auto val = src[iter];
+        auto dst_swizzle = dst + swizzle<DST_COL * sizeof(float4)>((row_offset * DST_COL + col_offset) * sizeof(float4));
+        asm volatile (
+        "st.shared.v4.f32 [%0], {%1, %2, %3, %4};"
+        : : "r"(dst_swizzle),
+            "f"(val.x), "f"(val.y), "f"(val.z), "f"(val.w)
+        );
+    }
+    row_offset += STEP_ROW;
+}

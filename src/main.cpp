@@ -38,6 +38,9 @@ int main(int argc, char **argv) {
     case 3:
       kernel_3_launch(hgemm_params, timer, num_iterations);
       break;
+    case 4:
+      kernel_4_launch(hgemm_params, timer, num_iterations);
+      break;
     default:
       std::cerr << "Invalid kernel_id: " << kernel_id << std::endl;
       return 1;
