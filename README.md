@@ -39,6 +39,8 @@ for block_k
     sync
     smem = rmem  
 ```
+
+# version 5
 如果此时加入double buffer可减少一个sync
 
 代码结构

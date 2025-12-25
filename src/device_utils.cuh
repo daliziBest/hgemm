@@ -170,3 +170,12 @@ __device__ void rmem2smem_block(
     }
     row_offset += STEP_ROW;
 }
+
+template <uint32_t MEM_OFFSET>
+__device__ uint32_t cal_smem_addr(
+    uint32_t addr,
+    uint32_t iter
+)
+{
+    return addr + (iter % 2) * MEM_OFFSET;
+}
