@@ -46,7 +46,7 @@ __device__ void  __forceinline__ gmem2rmem_m16n8(
 
 __device__ void  __forceinline__ rmem2gmem_m16n8(
     half* mma_tile,
-    uint32_t (&reg)[2],
+    float (&reg)[4],
     uint32_t dst_stride,
     uint32_t lane_id
 )
@@ -54,9 +54,9 @@ __device__ void  __forceinline__ rmem2gmem_m16n8(
     const uint32_t row_offset = lane_id / 4;
     const uint32_t col_offset = lane_id % 4 * 2;
     half* dst = mma_tile + row_offset * dst_stride + col_offset;
-    reinterpret_cast<uint32_t*>(dst)[0] = reg[0];
+    reinterpret_cast<half2*>(dst)[0] = __floats2half2_rn(reg[0], reg[1]);
     dst += 8 * dst_stride;
-    reinterpret_cast<uint32_t*>(dst)[0] = reg[1];
+    reinterpret_cast<half2*>(dst)[0] = __floats2half2_rn(reg[2], reg[3]);
 }
 
 

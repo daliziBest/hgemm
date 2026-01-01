@@ -22,8 +22,6 @@ int main(int argc, char **argv) {
 
   KernelTimer timer(kernel_name);
   auto hgemm_params = hgemm_setup(M, N, K);
-
-  assert(kernel_id != 99 && hgemm_verify(hgemm_params));
   
   switch (kernel_id) {
     case 99:
@@ -48,6 +46,9 @@ int main(int argc, char **argv) {
       std::cerr << "Invalid kernel_id: " << kernel_id << std::endl;
       return 1;
   }
+
+
+  assert(kernel_id != 99 && hgemm_verify(hgemm_params));
 
   return 0;
 }

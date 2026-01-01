@@ -6,8 +6,6 @@
 
 void cublas_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t num_runs = 10)
 {
-    const half alpha = __float2half(hgemm_params.alpha);
-    const half beta = __float2half(hgemm_params.beta);
     const int M = hgemm_params.M;
     const int N = hgemm_params.N;
     const int K = hgemm_params.K;
@@ -16,23 +14,29 @@ void cublas_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t 
     cublasHandle_t handle;
     cublasCreate(&handle);
     CUDA_CHECK(cudaMemcpy(hgemm_params.D, hgemm_params.C, M * N * sizeof(half), cudaMemcpyDeviceToDevice));
-    // https://docs.nvidia.com/cuda/cublas/index.html#cublas-level-3-function-reference
+    // https://docs.nvidia.com/cuda/cublas/index.html#cublasgemmex
+    // https://docs.nvidia.com/cuda/cublas/index.html#cublasgemmalgo-t    On sm_80 and newer GPU architectures, this enumerant has no effect
     // 因为要求输入ABC矩阵均列优先，但是构造的矩阵都是行优先
     // (AB + C)^T = (AB)^T + C^T = B^T * A^T + C^T
-    cublasStatus_t status = cublasHgemm(handle,
+    cublasStatus_t status = cublasGemmEx(handle,
         CUBLAS_OP_N,
         CUBLAS_OP_N,
         N,
         M,
         K,
-        &alpha,
+        &(hgemm_params.alpha),
         hgemm_params.B,
+        CUDA_R_16F,
         N,
         hgemm_params.A,
+        CUDA_R_16F,
         K,
-        &beta,
+        &(hgemm_params.beta),
         hgemm_params.C,
-        N
+        CUDA_R_16F,
+        N,
+        CUBLAS_COMPUTE_32F,
+        CUBLAS_GEMM_DEFAULT
     );
     if (status != CUBLAS_STATUS_SUCCESS)
     {
@@ -45,20 +49,25 @@ void cublas_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_t 
         // 恢复C
         CUDA_CHECK(cudaMemcpy(hgemm_params.C, hgemm_params.D, M * N * sizeof(half), cudaMemcpyDeviceToDevice));
         timer.Start();
-        cublasStatus_t status = cublasHgemm(handle,
+        cublasStatus_t status = cublasGemmEx(handle,
             CUBLAS_OP_N,
             CUBLAS_OP_N,
             N,
             M,
             K,
-            &alpha,
+            &(hgemm_params.alpha),
             hgemm_params.B,
+            CUDA_R_16F,
             N,
             hgemm_params.A,
+            CUDA_R_16F,
             K,
-            &beta,
+            &(hgemm_params.beta),
             hgemm_params.C,
-            N
+            CUDA_R_16F,
+            N,
+            CUBLAS_COMPUTE_32F,
+            CUBLAS_GEMM_DEFAULT
         );
         timer.Stop();
 

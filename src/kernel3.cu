@@ -74,21 +74,19 @@ kernel_3(
     const uint32_t mma_tiles_per_warp_m = WM / MMA_M;
     const uint32_t mma_tiles_per_warp_n = WN / MMA_N;
     
-    // ncu可以看到cublas底层用的HMMA.1688.FP16，说明tensor core累加器C/D用的fp16，我们这里保持一致
-    uint32_t acc_register[mma_tiles_per_warp_m][mma_tiles_per_warp_n][2];  
+    // 换用cublasGemmEx接口，累加器用fp32
+    float acc_register[mma_tiles_per_warp_m][mma_tiles_per_warp_n][4];  
     uint32_t A_register[mma_tiles_per_warp_m][mma_tiles_per_warp_k][2];
     uint32_t B_register[mma_tiles_per_warp_k][mma_tiles_per_warp_n];
 
-    // reinterpret_cast强转引用或者指针
-    half (&acc_register_) [mma_tiles_per_warp_m][mma_tiles_per_warp_n][4] = reinterpret_cast<half(&)[mma_tiles_per_warp_m][mma_tiles_per_warp_n][4]>(acc_register);
     for (uint32_t mma_m = 0; mma_m < mma_tiles_per_warp_m; mma_m++)
     {
         for (uint32_t mma_n = 0; mma_n < mma_tiles_per_warp_n; mma_n++)
         {
-            acc_register_[mma_m][mma_n][0] = 0;
-            acc_register_[mma_m][mma_n][1] = 0;
-            acc_register_[mma_m][mma_n][2] = 0;
-            acc_register_[mma_m][mma_n][3] = 0;
+            acc_register[mma_m][mma_n][0] = 0;
+            acc_register[mma_m][mma_n][1] = 0;
+            acc_register[mma_m][mma_n][2] = 0;
+            acc_register[mma_m][mma_n][3] = 0;
         }
     }
 
@@ -157,15 +155,15 @@ kernel_3(
                     for (uint32_t mma_k = 0; mma_k < mma_tiles_per_warp_k; mma_k++)
                     {
                         asm volatile (
-                        "mma.sync.aligned.m16n8k8.row.col.f16.f16.f16.f16"
-                        "{%0, %1}, "
-                        "{%2, %3}, "
-                        "{%4}, "
-                        "{%5, %6};"
-                        : "=r"(acc_register[mma_m][mma_n][0]), "=r"(acc_register[mma_m][mma_n][1])
+                        "mma.sync.aligned.m16n8k8.row.col.f32.f16.f16.f32"
+                        "{%0, %1, %2, %3}, "
+                        "{%4, %5}, "
+                        "{%6}, "
+                        "{%7, %8, %9, %10};"
+                        : "=f"(acc_register[mma_m][mma_n][0]), "=f"(acc_register[mma_m][mma_n][1]), "=f"(acc_register[mma_m][mma_n][2]), "=f"(acc_register[mma_m][mma_n][3])
                         : "r"(A_register[mma_m][mma_k][0]), "r"(A_register[mma_m][mma_k][1]),
                           "r"(B_register[mma_k][mma_n]),
-                          "r"(acc_register[mma_m][mma_n][0]), "r"(acc_register[mma_m][mma_n][1])
+                          "f"(acc_register[mma_m][mma_n][0]), "f"(acc_register[mma_m][mma_n][1]), "f"(acc_register[mma_m][mma_n][2]), "f"(acc_register[mma_m][mma_n][3])
                         );
                     }
                 }
@@ -177,8 +175,6 @@ kernel_3(
     }
 
     // load C from gmem to C_register, scale C_register by beta and add to acc_register, and write acc_register to D
-    half alpha_ = __float2half(alpha);
-    half beta_ = __float2half(beta);
     uint32_t C_register[mma_tiles_per_warp_m][mma_tiles_per_warp_n][2];
     half (&C_register_) [mma_tiles_per_warp_m][mma_tiles_per_warp_n][4] = reinterpret_cast<half(&)[mma_tiles_per_warp_m][mma_tiles_per_warp_n][4]>(C_register);
 
@@ -192,10 +188,10 @@ kernel_3(
             half* C_mma_tile = C + (row_offset * CDgmem_stride + col_offset);
             gmem2rmem_m16n8(C_mma_tile, C_register[mma_m][mma_n], CDgmem_stride, lane_id);
             
-            acc_register_[mma_m][mma_n][0] = acc_register_[mma_m][mma_n][0] * alpha_ + C_register_[mma_m][mma_n][0] * beta_;
-            acc_register_[mma_m][mma_n][1] = acc_register_[mma_m][mma_n][1] * alpha_ + C_register_[mma_m][mma_n][1] * beta_;
-            acc_register_[mma_m][mma_n][2] = acc_register_[mma_m][mma_n][2] * alpha_ + C_register_[mma_m][mma_n][2] * beta_;
-            acc_register_[mma_m][mma_n][3] = acc_register_[mma_m][mma_n][3] * alpha_ + C_register_[mma_m][mma_n][3] * beta_;
+            acc_register[mma_m][mma_n][0] = acc_register[mma_m][mma_n][0] * alpha + __half2float(C_register_[mma_m][mma_n][0]) * beta;
+            acc_register[mma_m][mma_n][1] = acc_register[mma_m][mma_n][1] * alpha + __half2float(C_register_[mma_m][mma_n][1]) * beta;
+            acc_register[mma_m][mma_n][2] = acc_register[mma_m][mma_n][2] * alpha + __half2float(C_register_[mma_m][mma_n][2]) * beta;
+            acc_register[mma_m][mma_n][3] = acc_register[mma_m][mma_n][3] * alpha + __half2float(C_register_[mma_m][mma_n][3]) * beta;
 
             half* D_mma_tile = D + (row_offset * CDgmem_stride + col_offset);
             rmem2gmem_m16n8(D_mma_tile, acc_register[mma_m][mma_n], CDgmem_stride, lane_id);
