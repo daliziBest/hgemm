@@ -167,8 +167,8 @@ __device__ void rmem2smem_block(
         : : "r"(dst_swizzle),
             "f"(val.x), "f"(val.y), "f"(val.z), "f"(val.w)
         );
+        row_offset += STEP_ROW;
     }
-    row_offset += STEP_ROW;
 }
 
 template <uint32_t MEM_OFFSET>
