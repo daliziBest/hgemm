@@ -46,9 +46,11 @@ int main(int argc, char **argv) {
       std::cerr << "Invalid kernel_id: " << kernel_id << std::endl;
       return 1;
   }
-
+  
 
   assert(kernel_id != 99 && hgemm_verify(hgemm_params));
+
+  hgemm_free(hgemm_params);
 
   return 0;
 }

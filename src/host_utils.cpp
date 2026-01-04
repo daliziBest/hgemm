@@ -57,7 +57,9 @@ bool hgemm_verify(HgemmParams hgemm_params)
     KernelTimer timer("cublas");
     cublas_launch(hgemm_params, timer, 1);
     CUDA_CHECK(cudaMemcpy(hgemm_params.host_D, hgemm_params.D, M * N * sizeof(half), cudaMemcpyDeviceToHost));
-    return elementwise_isclose(actual, hgemm_params.host_D, M * N);
+    bool result = elementwise_isclose(actual, hgemm_params.host_D, M * N);
+    free(actual);
+    return result;
 }
 
 bool elementwise_isclose(half* actual, half* expected, int size, float atol, float rtol)
@@ -76,4 +78,17 @@ bool elementwise_isclose(half* actual, half* expected, int size, float atol, flo
       }
     }
     return true;
+}
+
+void hgemm_free(HgemmParams hgemm_params)
+{
+    free(hgemm_params.host_D);
+    free(hgemm_params.host_C);
+    free(hgemm_params.host_B);
+    free(hgemm_params.host_A);
+
+    cudaFree(hgemm_params.D);
+    cudaFree(hgemm_params.C);
+    cudaFree(hgemm_params.B);
+    cudaFree(hgemm_params.A);
 }
