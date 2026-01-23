@@ -143,6 +143,7 @@ __device__ void gmem2rmem_block(
 {
     int row_offset = tid / THREAD_NUM_PER_LINE;
     int col_offset = tid % THREAD_NUM_PER_LINE;
+    #pragma unroll
     for (int iter = 0; iter < NUM_ITER; iter++) {
         dst[iter] = src[row_offset * src_stride_in_float4 + col_offset];
         row_offset += STEP_ROW;
@@ -159,20 +160,22 @@ __device__ void rmem2smem_block(
 {
     int row_offset = tid / DST_COL;
     int col_offset = tid % DST_COL;
+    auto dst_swizzle = dst + swizzle<DST_COL * sizeof(float4)>((row_offset * DST_COL + col_offset) * sizeof(float4));
     for (int iter = 0; iter < NUM_ITER; iter++) {
-        auto val = src[iter];
-        auto dst_swizzle = dst + swizzle<DST_COL * sizeof(float4)>((row_offset * DST_COL + col_offset) * sizeof(float4));
+        auto val = src[iter];     
         asm volatile (
         "st.shared.v4.f32 [%0], {%1, %2, %3, %4};"
         : : "r"(dst_swizzle),
             "f"(val.x), "f"(val.y), "f"(val.z), "f"(val.w)
         );
-        row_offset += STEP_ROW;
+        // row_offset += STEP_ROW;
+        dst_swizzle += STEP_ROW * DST_COL * sizeof(float4);
     }
 }
 
 template <uint32_t MEM_OFFSET>
-__device__ uint32_t cal_smem_addr(
+__device__ __forceinline__
+uint32_t cal_smem_addr(
     uint32_t addr,
     uint32_t iter
 )

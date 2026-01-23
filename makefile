@@ -28,4 +28,4 @@ clean:
 	@rm -rf $(BUILD_DIR)
 
 run:
-	@$(BUILD_DIR)/runner $(KERNEL) 10 4096 4096 4096
+	@$(BUILD_DIR)/runner 8 4096 4096 4096

@@ -19,7 +19,7 @@ bn_set = [128, 256]
 bk_set = [32, 64]
 warps_m_set = [2, 4]
 warps_n_set = [1, 2]
-warps_k_set = [1, 2]
+warps_k_set = [2, 4]
 
 
 def generate_input(*shape):
@@ -58,6 +58,7 @@ for bm in bm_set:
                             results.append([f"{bm}, {bn}, {bk}, {warps_m}, {warps_n}, {warps_k}", "invalid 5"])
                             continue
                         if (bm * bk + bk * bn) * 2 > 99328:   # v1 v2 v3 v4
+                        # if (bm * bk + bk * bn) * 2 * 2> 99328:   # v5
                             results.append([f"{bm}, {bn}, {bk}, {warps_m}, {warps_n}, {warps_k}", "invalid 6"])
                             continue
 
@@ -88,4 +89,7 @@ for bm in bm_set:
 
 
 df = pd.DataFrame(results, columns=["params(bm, bn, bk, warps_m, warps_n, warps_k)", "Latency (ms)"])
-print(df.to_markdown(index=False))  
+markdown_table = df.to_markdown(index=False)
+with open("../auto_tune_result.md", "a", encoding="utf-8") as f:
+    f.write(markdown_table) 
+    f.write("\n\n")

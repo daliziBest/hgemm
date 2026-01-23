@@ -1,5 +1,5 @@
 #ifndef BM_DIM
-#define BM_DIM 256
+#define BM_DIM 128
 #endif
 
 #ifndef BN_DIM
@@ -7,11 +7,11 @@
 #endif
 
 #ifndef BK_DIM
-#define BK_DIM 64
+#define BK_DIM 32
 #endif
 
 #ifndef WARPS_PER_BLOCK_M
-#define WARPS_PER_BLOCK_M 4
+#define WARPS_PER_BLOCK_M 2
 #endif
 
 #ifndef WARPS_PER_BLOCK_N
