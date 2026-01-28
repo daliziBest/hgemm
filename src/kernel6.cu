@@ -73,7 +73,7 @@ kernel_6(
     constexpr uint32_t mma_tiles_per_warp_n = WN / MMA_N;
     
     // 换用cublasGemmEx接口，累加器用fp32
-    float acc_register[mma_tiles_per_warp_m][mma_tiles_per_warp_n][4];  
+    float4 acc_register[mma_tiles_per_warp_m][mma_tiles_per_warp_n];  
     uint32_t A_register[mma_tiles_per_warp_m][mma_tiles_per_warp_k][2];
     uint32_t B_register[mma_tiles_per_warp_k][mma_tiles_per_warp_n];
 
@@ -81,10 +81,7 @@ kernel_6(
     {
         for (uint32_t mma_n = 0; mma_n < mma_tiles_per_warp_n; mma_n++)
         {
-            acc_register[mma_m][mma_n][0] = 0;
-            acc_register[mma_m][mma_n][1] = 0;
-            acc_register[mma_m][mma_n][2] = 0;
-            acc_register[mma_m][mma_n][3] = 0;
+            acc_register[mma_m][mma_n] = make_float4(0, 0, 0, 0);
         }
     }
 
@@ -121,131 +118,128 @@ kernel_6(
             // https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-ldmatrix
             // optimize A swizzle index calculation, 目前只能定制化处理，手动展开 64*32   8*4个 88tile
             // ldmatrix改为x4
-            // 其实蛮简单，一次处理1 * 4个 88tile，向下循环8次
+            // 其实蛮简单，一次处理2 * 2个 88tile，向右循环一次，向下循环4次
+            // https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-ldmatrix
             assert(BK == 32);
             assert(mma_tiles_per_warp_m == 4);
             assert(mma_tiles_per_warp_k == 4);
-            uint32_t row_offset = lane_id % 8;
-            uint32_t col_offset = lane_id / 8 * 8;
+            uint32_t row_offset = lane_id % 16;
+            uint32_t col_offset = lane_id / 16 * 8;
             uint32_t swizzle_offset = swizzle<BK * sizeof(half)>(A_warp_k_offset + (row_offset * BK + col_offset) * sizeof(half));
-            uint32_t addr = cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(A_block_smem, block_k) + swizzle_offset;
+            uint32_t smem_base = cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(A_block_smem, block_k);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
-                : "=r"(A_register[0][0][0]), "=r"(A_register[0][1][0]), "=r"(A_register[0][2][0]), "=r"(A_register[0][3][0])
-                : "r"(addr)
+                : "=r"(A_register[0][0][0]), "=r"(A_register[0][0][1]), "=r"(A_register[0][1][0]), "=r"(A_register[0][1][1])
+                : "r"(smem_base + swizzle_offset)
             );
-            addr += 8 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
-                : "=r"(A_register[0][0][1]), "=r"(A_register[0][1][1]), "=r"(A_register[0][2][1]), "=r"(A_register[0][3][1])
-                : "r"(addr)
+                : "=r"(A_register[0][2][0]), "=r"(A_register[0][2][1]), "=r"(A_register[0][3][0]), "=r"(A_register[0][3][1])
+                : "r"(smem_base + swizzle_offset ^ 0b100000)
             );
-            addr += 8 * BK * sizeof(half);
+            swizzle_offset += 8 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
-                : "=r"(A_register[1][0][0]), "=r"(A_register[1][1][0]), "=r"(A_register[1][2][0]), "=r"(A_register[1][3][0])
-                : "r"(addr)
+                : "=r"(A_register[1][0][0]), "=r"(A_register[1][0][1]), "=r"(A_register[1][1][0]), "=r"(A_register[1][1][1])
+                : "r"(smem_base + swizzle_offset)
             );
-            addr += 8 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
-                : "=r"(A_register[1][0][1]), "=r"(A_register[1][1][1]), "=r"(A_register[1][2][1]), "=r"(A_register[1][3][1])
-                : "r"(addr)
+                : "=r"(A_register[1][2][0]), "=r"(A_register[1][2][1]), "=r"(A_register[1][3][0]), "=r"(A_register[1][3][1])
+                : "r"(smem_base + swizzle_offset ^ 0b100000)
             );
-            addr += 8 * BK * sizeof(half);
+            swizzle_offset += 8 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
-                : "=r"(A_register[2][0][0]), "=r"(A_register[2][1][0]), "=r"(A_register[2][2][0]), "=r"(A_register[2][3][0])
-                : "r"(addr)
+                : "=r"(A_register[2][0][0]), "=r"(A_register[2][0][1]), "=r"(A_register[2][1][0]), "=r"(A_register[2][1][1])
+                : "r"(smem_base + swizzle_offset)
             );
-            addr += 8 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
-                : "=r"(A_register[2][0][1]), "=r"(A_register[2][1][1]), "=r"(A_register[2][2][1]), "=r"(A_register[2][3][1])
-                : "r"(addr)
+                : "=r"(A_register[2][2][0]), "=r"(A_register[2][2][1]), "=r"(A_register[2][3][0]), "=r"(A_register[2][3][1])
+                : "r"(smem_base + swizzle_offset ^ 0b100000)
             );
-            addr += 8 * BK * sizeof(half);
+            swizzle_offset += 8 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
-                : "=r"(A_register[3][0][0]), "=r"(A_register[3][1][0]), "=r"(A_register[3][2][0]), "=r"(A_register[3][3][0])
-                : "r"(addr)
+                : "=r"(A_register[3][0][0]), "=r"(A_register[3][0][1]), "=r"(A_register[3][1][0]), "=r"(A_register[3][1][1])
+                : "r"(smem_base + swizzle_offset)
             );
-            addr += 8 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
-                : "=r"(A_register[3][0][1]), "=r"(A_register[3][1][1]), "=r"(A_register[3][2][1]), "=r"(A_register[3][3][1])
-                : "r"(addr)
+                : "=r"(A_register[3][2][0]), "=r"(A_register[3][2][1]), "=r"(A_register[3][3][0]), "=r"(A_register[3][3][1])
+                : "r"(smem_base + swizzle_offset ^ 0b100000)
             );
             A_warp_k_offset += WK * sizeof(half);
 
             // optimize B swizzle index calculation, 目前只能定制化处理，手动展开 32*64   4*8个 88tile
             // ldmatrix改为x4
-            // 很简单，一次处理1 * 4个 88tile，向右移动继续处理，再处理下一行
+            // 很简单，一次处理1 * 4个 88tile，向右循环一次，向下循环4次
             assert(BN == 128);
             assert(mma_tiles_per_warp_k == 4);
             assert(mma_tiles_per_warp_n == 8);
             row_offset = lane_id % 8;
             col_offset = lane_id / 8 * 8;
             swizzle_offset = swizzle<BN * sizeof(half)>(B_warp_k_offset + (row_offset * BN + col_offset) * sizeof(half));
-            uint32_t B_smem_base = cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(B_block_smem, block_k);
+            smem_base = cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(B_block_smem, block_k);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[0][0]), "=r"(B_register[0][1]), "=r"(B_register[0][2]), "=r"(B_register[0][3])
-                : "r"(B_smem_base + swizzle_offset)
+                : "r"(smem_base + swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[0][4]), "=r"(B_register[0][5]), "=r"(B_register[0][6]), "=r"(B_register[0][7])
-                : "r"(B_smem_base + swizzle_offset ^ 0b1000000)
+                : "r"(smem_base + swizzle_offset ^ 0b1000000)
             );
             swizzle_offset += 8 * BN * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[1][0]), "=r"(B_register[1][1]), "=r"(B_register[1][2]), "=r"(B_register[1][3])
-                : "r"(B_smem_base + swizzle_offset)
+                : "r"(smem_base + swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[1][4]), "=r"(B_register[1][5]), "=r"(B_register[1][6]), "=r"(B_register[1][7])
-                : "r"(B_smem_base + swizzle_offset ^ 0b1000000)
+                : "r"(smem_base + swizzle_offset ^ 0b1000000)
             );
             swizzle_offset += 8 * BN * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[2][0]), "=r"(B_register[2][1]), "=r"(B_register[2][2]), "=r"(B_register[2][3])
-                : "r"(B_smem_base + swizzle_offset)
+                : "r"(smem_base + swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[2][4]), "=r"(B_register[2][5]), "=r"(B_register[2][6]), "=r"(B_register[2][7])
-                : "r"(B_smem_base + swizzle_offset ^ 0b1000000)
+                : "r"(smem_base + swizzle_offset ^ 0b1000000)
             );
             swizzle_offset += 8 * BN * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[3][0]), "=r"(B_register[3][1]), "=r"(B_register[3][2]), "=r"(B_register[3][3])
-                : "r"(B_smem_base + swizzle_offset)
+                : "r"(smem_base + swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[3][4]), "=r"(B_register[3][5]), "=r"(B_register[3][6]), "=r"(B_register[3][7])
-                : "r"(B_smem_base + swizzle_offset ^ 0b1000000)
+                : "r"(smem_base + swizzle_offset ^ 0b1000000)
             );
             B_warp_k_offset += WK * BN * sizeof(half);
 
@@ -264,10 +258,10 @@ kernel_6(
                         "{%4, %5}, "
                         "{%6}, "
                         "{%7, %8, %9, %10};"
-                        : "=f"(acc_register[mma_m][mma_n][0]), "=f"(acc_register[mma_m][mma_n][1]), "=f"(acc_register[mma_m][mma_n][2]), "=f"(acc_register[mma_m][mma_n][3])
+                        : "=f"(acc_register[mma_m][mma_n].x), "=f"(acc_register[mma_m][mma_n].y), "=f"(acc_register[mma_m][mma_n].z), "=f"(acc_register[mma_m][mma_n].w)
                         : "r"(A_register[mma_m][mma_k][0]), "r"(A_register[mma_m][mma_k][1]),
                           "r"(B_register[mma_k][mma_n]),
-                          "f"(acc_register[mma_m][mma_n][0]), "f"(acc_register[mma_m][mma_n][1]), "f"(acc_register[mma_m][mma_n][2]), "f"(acc_register[mma_m][mma_n][3])
+                          "f"(acc_register[mma_m][mma_n].x), "f"(acc_register[mma_m][mma_n].y), "f"(acc_register[mma_m][mma_n].z), "f"(acc_register[mma_m][mma_n].w)
                         );
                     }
                 }
@@ -294,13 +288,13 @@ kernel_6(
             half* C_mma_tile = C + (row_offset * CDgmem_stride + col_offset);
             gmem2rmem_m16n8(C_mma_tile, C_register[mma_m][mma_n], CDgmem_stride, lane_id);
             
-            acc_register[mma_m][mma_n][0] = acc_register[mma_m][mma_n][0] * alpha + __half2float(C_register_[mma_m][mma_n][0]) * beta;
-            acc_register[mma_m][mma_n][1] = acc_register[mma_m][mma_n][1] * alpha + __half2float(C_register_[mma_m][mma_n][1]) * beta;
-            acc_register[mma_m][mma_n][2] = acc_register[mma_m][mma_n][2] * alpha + __half2float(C_register_[mma_m][mma_n][2]) * beta;
-            acc_register[mma_m][mma_n][3] = acc_register[mma_m][mma_n][3] * alpha + __half2float(C_register_[mma_m][mma_n][3]) * beta;
+            acc_register[mma_m][mma_n].x = acc_register[mma_m][mma_n].x * alpha + __half2float(C_register_[mma_m][mma_n][0]) * beta;
+            acc_register[mma_m][mma_n].y = acc_register[mma_m][mma_n].y * alpha + __half2float(C_register_[mma_m][mma_n][1]) * beta;
+            acc_register[mma_m][mma_n].z = acc_register[mma_m][mma_n].z * alpha + __half2float(C_register_[mma_m][mma_n][2]) * beta;
+            acc_register[mma_m][mma_n].w = acc_register[mma_m][mma_n].w * alpha + __half2float(C_register_[mma_m][mma_n][3]) * beta;
 
             half* D_mma_tile = D + (row_offset * CDgmem_stride + col_offset);
-            rmem2gmem_m16n8(D_mma_tile, acc_register[mma_m][mma_n], CDgmem_stride, lane_id);
+            rmem2gmem_m16n8(D_mma_tile, reinterpret_cast<float(&)[4]>(acc_register[mma_m][mma_n]), CDgmem_stride, lane_id);
         }
     }
 }

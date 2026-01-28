@@ -2,15 +2,27 @@
 # 测试条件
 Nvidia T4 GPU, compile with CUDA 12.8
 # 测试结果
+ v1 4736.97 GFLOPS/sec for 4096x4096x4096
 
+ v2 5261.16 GFLOPS/sec for 4096x4096x4096
+
+ v3 13127.3 GFLOPS/sec for 4096x4096x4096
+
+ v4 15484.3 GFLOPS/sec for 4096x4096x4096
+
+ v5 16234.3 GFLOPS/sec for 4096x4096x4096
+
+ v6 16876.8 GFLOPS/sec for 4096x4096x4096
+ 
+cuBLAS: 20868 GFLOPS/sec for 4096x4096x4096
 
 # benchmark
 `make build`
-`make run KERNEL=3`
+`make run`
 
 
 # profile
-`make profile KERNEL=1`
+`make profile`
 
 # version 1
 tile结构见tile_arch.png
@@ -54,6 +66,8 @@ for block_k
     1smem = rmem  
 ```
 
+# version6
+optimize swizzle index calculation
 
 
 
