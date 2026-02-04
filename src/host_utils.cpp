@@ -47,7 +47,7 @@ HgemmParams hgemm_setup(uint32_t M, uint32_t N, uint32_t K, float alpha , float 
 }
 
 
-bool hgemm_verify(HgemmParams hgemm_params)
+void hgemm_verify(HgemmParams hgemm_params)
 {
     const uint32_t M = hgemm_params.M;
     const uint32_t N = hgemm_params.N;
@@ -57,12 +57,12 @@ bool hgemm_verify(HgemmParams hgemm_params)
     KernelTimer timer("cublas");
     cublas_launch(hgemm_params, timer, 1);
     CUDA_CHECK(cudaMemcpy(hgemm_params.host_D, hgemm_params.D, M * N * sizeof(half), cudaMemcpyDeviceToHost));
-    bool result = elementwise_isclose(actual, hgemm_params.host_D, M * N);
+    elementwise_isclose(actual, hgemm_params.host_D, M * N);
     free(actual);
-    return result;
+    return;
 }
 
-bool elementwise_isclose(half* actual, half* expected, int size, float atol, float rtol)
+void elementwise_isclose(half* actual, half* expected, int size, float atol, float rtol)
 {
     for (int i = 0; i < size; i++)
     {
@@ -74,10 +74,11 @@ bool elementwise_isclose(half* actual, half* expected, int size, float atol, flo
       {
           std::cerr << "Mismatch at index " << i << std::endl;
           std::cerr << "actual:" << a_val << " expected:" << e_val << std::endl;
-          return false;
+          return;
       }
     }
-    return true;
+    std::cout << "All elements are right" << std::endl;
+    return;
 }
 
 void hgemm_free(HgemmParams hgemm_params)

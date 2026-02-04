@@ -112,23 +112,23 @@ __device__ void tileMemcpyVecSwizzle(
     // 每个线程一次负责移动8个元素, float4
     constexpr int num_elems = 8;
     constexpr int num_iters = DST_ROW * DST_COL / (THREAD_SIZE * num_elems);
+    constexpr int step_row = THREAD_SIZE / (DST_COL / 8);
+    const int row = tid * num_elems / DST_COL;
+    const int col = tid * num_elems % DST_COL;
+    half* gmem_addr = src + row * src_stride + col;
+    uint32_t dst_swizzle = dst + swizzle<DST_COL * sizeof(half)>((row * DST_COL + col) * sizeof(half));
 
     #pragma unroll
-    for (int iter = 0; iter < num_iters; iter++) {
-        const int idx = (iter * THREAD_SIZE + tid) * num_elems;
-        const int row = idx / DST_COL;
-        const int col = idx % DST_COL;
-        
-        auto val = reinterpret_cast<float4*>(src + row * src_stride + col)[0];
-
-        auto dst_swizzle = dst + swizzle<DST_COL * sizeof(half)>((row * DST_COL + col) * sizeof(half));
-    
+    for (int iter = 0; iter < num_iters; iter++) { 
+        auto val =  reinterpret_cast<float4*>(gmem_addr)[0];
+        gmem_addr += step_row * src_stride;
         // https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#data-movement-and-conversion-instructions-st-shared-memory
         asm volatile (
         "st.shared.v4.f32 [%0], {%1, %2, %3, %4};"
         : : "r"(dst_swizzle),
             "f"(val.x), "f"(val.y), "f"(val.z), "f"(val.w)
         );
+        dst_swizzle += step_row * DST_COL * sizeof(half);
     }
 }
 

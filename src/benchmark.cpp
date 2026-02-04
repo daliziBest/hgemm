@@ -23,41 +23,15 @@ int main(int argc, char **argv) {
   KernelTimer timer("");
   auto hgemm_params = hgemm_setup(M, N, K);
   
-  // switch (kernel_id) {
-  //   case 99:
-  //     cublas_launch(hgemm_params, timer, num_iterations);
-  //     break;
-  //   case 1:
-  //     kernel_1_launch(hgemm_params, timer, num_iterations);
-  //     break;
-  //   case 2:
-  //     kernel_2_launch(hgemm_params, timer, num_iterations);
-  //     break;
-  //   case 3:
-  //     kernel_3_launch(hgemm_params, timer, num_iterations);
-  //     break;
-  //   case 4:
-  //     kernel_4_launch(hgemm_params, timer, num_iterations);
-  //     break;
-  //   case 5:
-  //     kernel_5_launch(hgemm_params, timer, num_iterations);
-  //     break;
-  //   case 6:
-  //     kernel_6_launch(hgemm_params, timer, num_iterations);
-  //     break;
-  //   default:
-  //     std::cerr << "Invalid kernel_id: " << kernel_id << std::endl;
-  //     return 1;
-  // }
+
   kernel_1_launch(hgemm_params, timer, num_iterations);
   kernel_2_launch(hgemm_params, timer, num_iterations);
   kernel_3_launch(hgemm_params, timer, num_iterations);
   kernel_4_launch(hgemm_params, timer, num_iterations);
   kernel_5_launch(hgemm_params, timer, num_iterations);
   kernel_6_launch(hgemm_params, timer, num_iterations);
+  kernel_7_launch(hgemm_params, timer, num_iterations);
   cublas_launch(hgemm_params, timer, num_iterations);
-
-  // assert(hgemm_verify(hgemm_params));
 
 
   hgemm_free(hgemm_params);

@@ -18,8 +18,8 @@ bm_set = [128, 256]
 bn_set = [128, 256]
 bk_set = [32, 64]
 warps_m_set = [2, 4]
-warps_n_set = [1, 2]
-warps_k_set = [2, 4]
+warps_n_set = [2]
+warps_k_set = [1, 2]
 
 
 def generate_input(*shape):
@@ -57,8 +57,8 @@ for bm in bm_set:
                         if wm % mma_m != 0 or wn % mma_n != 0 or wk % mma_k != 0:
                             results.append([f"{bm}, {bn}, {bk}, {warps_m}, {warps_n}, {warps_k}", "invalid 5"])
                             continue
-                        if (bm * bk + bk * bn) * 2 > 99328:   # v1 v2 v3 v4
-                        # if (bm * bk + bk * bn) * 2 * 2> 99328:   # v5
+                        # if (bm * bk + bk * bn) * 2 > 64000:   # v1 v2 v3 v4
+                        if (bm * bk + bk * bn) * 2 * 2> 64000:   # v5
                             results.append([f"{bm}, {bn}, {bk}, {warps_m}, {warps_n}, {warps_k}", "invalid 6"])
                             continue
 
@@ -72,7 +72,7 @@ for bm in bm_set:
                             extra_cuda_cflags=["-lcublas", f"-DBM_DIM={bm}", f"-DBN_DIM={bn}", f"-DBK_DIM={bk}", f"-DWARPS_PER_BLOCK_M={warps_m}", f"-DWARPS_PER_BLOCK_N={warps_n}", f"-DWARPS_PER_BLOCK_K={warps_k}"], 
                             verbose=False,
                         )
-                        f = getattr(module, f"hgemm_v4")
+                        f = getattr(module, f"hgemm_v5")
                     
 
                         def bench_and_print(f, name, *args):
@@ -90,6 +90,6 @@ for bm in bm_set:
 
 df = pd.DataFrame(results, columns=["params(bm, bn, bk, warps_m, warps_n, warps_k)", "Latency (ms)"])
 markdown_table = df.to_markdown(index=False)
-with open("../auto_tune_result.md", "a", encoding="utf-8") as f:
+with open("../auto_tune_result.md", "w", encoding="utf-8") as f:
     f.write(markdown_table) 
     f.write("\n\n")

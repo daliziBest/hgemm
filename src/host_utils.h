@@ -90,7 +90,7 @@ struct KernelTimer // 成员默认public
 
 half rand_half(float LO = -1.0f, float HI = 1.0f);
 HgemmParams hgemm_setup(uint32_t M, uint32_t N, uint32_t K, float alpha = 0.7, float beta = 0.3);
-bool hgemm_verify(HgemmParams hgemm_params);
+void hgemm_verify(HgemmParams hgemm_params);
 void host_hgemm(HgemmParams params);
-bool elementwise_isclose(half* actual, half* expected, int size, float atol = 1e-3, float rtol = 1e-3);   // 浮点误差不具备交换律，累加使用fp16会造成较大误差
+void elementwise_isclose(half* actual, half* expected, int size, float atol = 1e-3, float rtol = 1e-3);   // 浮点误差不具备交换律，累加使用fp16会造成较大误差
 void hgemm_free(HgemmParams hgemm_params);

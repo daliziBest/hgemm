@@ -177,11 +177,12 @@ kernel_5(
                 }
             }
         }
-        __syncthreads();
 
         // rmem to smem
-        rmem2smem_block<BM * BK / (NUM_THREADS * 8), NUM_THREADS / (BK / 8), BK / 8>(A_register_from_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(A_block_smem, block_k + 1), tid);
-        rmem2smem_block<BK * BN / (NUM_THREADS * 8), NUM_THREADS / (BN / 8), BN / 8>(B_register_from_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(B_block_smem, block_k + 1), tid);       
+        if (block_k < num_block_tiles_k - 1) {
+            rmem2smem_block<BM * BK / (NUM_THREADS * 8), NUM_THREADS / (BK / 8), BK / 8>(A_register_from_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(A_block_smem, block_k + 1), tid);
+            rmem2smem_block<BK * BN / (NUM_THREADS * 8), NUM_THREADS / (BN / 8), BN / 8>(B_register_from_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(B_block_smem, block_k + 1), tid);       
+        }
     }
 
     // load C from gmem to C_register, scale C_register by beta and add to acc_register, and write acc_register to D
@@ -254,7 +255,7 @@ void kernel_5_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_
         timer.Stop();
     }
     double gflops_per_sec = timer.logKernelStats(M, N, K);
-    std::cout << timer.kernelName << " " << gflops_per_sec << " GFLOPS/sec for " << M << "x" << N << "x" << K << std::endl;
+    std::cout << "kernel5" << " " << gflops_per_sec << " GFLOPS/sec for " << M << "x" << N << "x" << K << std::endl;
     CUDA_CHECK(cudaGetLastError());
 }
 

@@ -1,11 +1,10 @@
-.PHONY: all build debug profile clean run 
+.PHONY: build debug profile clean verify benchmark
 
 CMAKE := cmake
 
 BUILD_DIR := build
 BENCHMARK_DIR := benchmark_results
 
-all: clean build run
 
 # 在 Makefile 中，每一行指令都在一个独立的子进程中执行，前面执行的会失效，比如cd
 # target下面的命令必须用tab缩进，否则无法识别
@@ -22,10 +21,13 @@ debug:
 
 profile: 
 	@mkdir -p $(BENCHMARK_DIR)
-	@sudo /usr/local/cuda/bin/ncu --set full --import-source yes --export $(BENCHMARK_DIR)/kernel_$(KERNEL) --force-overwrite $(BUILD_DIR)/runner $(KERNEL) 1 4096 4096 4096
+	@ncu --set full --import-source yes --export $(BENCHMARK_DIR)/kernel_profile --force-overwrite $(BUILD_DIR)/benchmark  1 4096 4096 4096
 
 clean:
 	@rm -rf $(BUILD_DIR)
 
-run:
-	@$(BUILD_DIR)/runner 8 4096 4096 4096
+verify:
+	@$(BUILD_DIR)/verify $(KERNEL) 4096 4096 4096
+
+benchmark:
+	@$(BUILD_DIR)/benchmark 8 4096 4096 4096 

@@ -244,7 +244,7 @@ void kernel_3_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_
         timer.Stop();
     }
     double gflops_per_sec = timer.logKernelStats(M, N, K);
-    std::cout << timer.kernelName << " " << gflops_per_sec << " GFLOPS/sec for " << M << "x" << N << "x" << K << std::endl;
+    std::cout << "kernel3" << " " << gflops_per_sec << " GFLOPS/sec for " << M << "x" << N << "x" << K << std::endl;
     CUDA_CHECK(cudaGetLastError());
 }
 

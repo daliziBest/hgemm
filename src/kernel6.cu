@@ -139,7 +139,7 @@ kernel_6(
                 : "=r"(A_register[0][2][0]), "=r"(A_register[0][2][1]), "=r"(A_register[0][3][0]), "=r"(A_register[0][3][1])
                 : "r"(smem_base + swizzle_offset ^ 0b100000)
             );
-            swizzle_offset += 8 * BK * sizeof(half);
+            swizzle_offset += 16 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
@@ -152,7 +152,7 @@ kernel_6(
                 : "=r"(A_register[1][2][0]), "=r"(A_register[1][2][1]), "=r"(A_register[1][3][0]), "=r"(A_register[1][3][1])
                 : "r"(smem_base + swizzle_offset ^ 0b100000)
             );
-            swizzle_offset += 8 * BK * sizeof(half);
+            swizzle_offset += 16 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
@@ -165,7 +165,7 @@ kernel_6(
                 : "=r"(A_register[2][2][0]), "=r"(A_register[2][2][1]), "=r"(A_register[2][3][0]), "=r"(A_register[2][3][1])
                 : "r"(smem_base + swizzle_offset ^ 0b100000)
             );
-            swizzle_offset += 8 * BK * sizeof(half);
+            swizzle_offset += 16 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
@@ -245,12 +245,13 @@ kernel_6(
 
 
 
-            // 进行mma计算 https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-mma    
-            for (uint32_t mma_m = 0; mma_m < mma_tiles_per_warp_m; mma_m++)
-            {
-                for (uint32_t mma_n = 0; mma_n < mma_tiles_per_warp_n; mma_n++)
+            // 进行mma计算 https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-mma   
+            // k移到外层循环，防止内层指令间有依赖  
+            for (uint32_t mma_k = 0; mma_k < mma_tiles_per_warp_k; mma_k++)
+            {  
+                for (uint32_t mma_m = 0; mma_m < mma_tiles_per_warp_m; mma_m++)
                 {
-                    for (uint32_t mma_k = 0; mma_k < mma_tiles_per_warp_k; mma_k++)
+                    for (uint32_t mma_n = 0; mma_n < mma_tiles_per_warp_n; mma_n++)
                     {
                         asm volatile (
                         "mma.sync.aligned.m16n8k8.row.col.f32.f16.f16.f32"
@@ -267,11 +268,12 @@ kernel_6(
                 }
             }
         }
-        __syncthreads();
 
         // rmem to smem
-        rmem2smem_block<BM * BK / (NUM_THREADS * 8), NUM_THREADS / (BK / 8), BK / 8>(A_register_from_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(A_block_smem, block_k + 1), tid);
-        rmem2smem_block<BK * BN / (NUM_THREADS * 8), NUM_THREADS / (BN / 8), BN / 8>(B_register_from_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(B_block_smem, block_k + 1), tid);       
+        if (block_k < num_block_tiles_k - 1) {
+            rmem2smem_block<BM * BK / (NUM_THREADS * 8), NUM_THREADS / (BK / 8), BK / 8>(A_register_from_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(A_block_smem, block_k + 1), tid);
+            rmem2smem_block<BK * BN / (NUM_THREADS * 8), NUM_THREADS / (BN / 8), BN / 8>(B_register_from_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(B_block_smem, block_k + 1), tid);       
+        }
     }
 
     // load C from gmem to C_register, scale C_register by beta and add to acc_register, and write acc_register to D
@@ -344,7 +346,7 @@ void kernel_6_launch(HgemmParams hgemm_params, KernelTimer& timer, const uint32_
         timer.Stop();
     }
     double gflops_per_sec = timer.logKernelStats(M, N, K);
-    std::cout << timer.kernelName << " " << gflops_per_sec << " GFLOPS/sec for " << M << "x" << N << "x" << K << std::endl;
+    std::cout << "kernel6" << " " << gflops_per_sec << " GFLOPS/sec for " << M << "x" << N << "x" << K << std::endl;
     CUDA_CHECK(cudaGetLastError());
 }
 
