@@ -143,10 +143,11 @@ __device__ void gmem2rmem_block(
 {
     int row_offset = tid / THREAD_NUM_PER_LINE;
     int col_offset = tid % THREAD_NUM_PER_LINE;
+    auto index = row_offset * src_stride_in_float4 + col_offset;
     #pragma unroll
     for (int iter = 0; iter < NUM_ITER; iter++) {
         dst[iter] = src[row_offset * src_stride_in_float4 + col_offset];
-        row_offset += STEP_ROW;
+        index += STEP_ROW * src_stride_in_float4;
     }
 }
 

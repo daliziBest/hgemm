@@ -14,7 +14,7 @@ kernel5 15483 GFLOPS/sec for 4096x4096x4096
 
 kernel6 16996.7 GFLOPS/sec for 4096x4096x4096
  
-cuBLAS: 20868 GFLOPS/sec for 4096x4096x4096
+cuBLAS: 18275 GFLOPS/sec for 4096x4096x4096
 
 # benchmark
 `make build`
@@ -68,6 +68,9 @@ for block_k
 
 # version6
 optimize swizzle index calculation
+
+# version7
+Epilogue Optimization，让C的加载和最后一个block computation overlap，不过效果不明显，虽然stall long显著降低，但是其他增加
 
 
 

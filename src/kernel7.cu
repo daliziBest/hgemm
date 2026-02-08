@@ -1,5 +1,5 @@
 #ifndef BM_DIM
-#define BM_DIM 256
+#define BM_DIM 128
 #endif
 
 #ifndef BN_DIM
@@ -11,7 +11,7 @@
 #endif
 
 #ifndef WARPS_PER_BLOCK_M
-#define WARPS_PER_BLOCK_M 4
+#define WARPS_PER_BLOCK_M 2
 #endif
 
 #ifndef WARPS_PER_BLOCK_N
@@ -97,24 +97,31 @@ kernel_7(
 
     tileMemcpyVecSwizzle<BM, BK, NUM_THREADS>(A_block_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(A_block_smem, 0), K, tid);
     tileMemcpyVecSwizzle<BK, BN, NUM_THREADS>(B_block_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(B_block_smem, 0), N, tid);
-    float4 A_register_from_gmem[BM * BK / (NUM_THREADS * 8)];
-    float4 B_register_from_gmem[BK * BN / (NUM_THREADS * 8)];
+    
+    {   // 限定A_register_from_gmem生命期
+        float4 A_register_from_gmem[BM * BK / (NUM_THREADS * 8)];
+        float4 B_register_from_gmem[BK * BN / (NUM_THREADS * 8)];
 
-    for (uint32_t block_k = 0; block_k < num_block_tiles_k; block_k++)
-    {
-        __syncthreads();
-        // gmem->register
-        if (block_k < num_block_tiles_k - 1) {
+
+        uint32_t a_row_offset = lane_id % 16;
+        uint32_t a_col_offset = lane_id / 16 * 8;
+        uint32_t a_swizzle_offset = swizzle<BK * sizeof(half)>((warp_m * WM * BK) * sizeof(half) + (a_row_offset * BK + a_col_offset) * sizeof(half));
+        uint32_t b_row_offset = lane_id % 8;
+        uint32_t b_col_offset = lane_id / 8 * 8;
+        uint32_t b_swizzle_offset = swizzle<BN * sizeof(half)>((warp_n * WN) * sizeof(half) + (b_row_offset * BN + b_col_offset) * sizeof(half));
+        for (uint32_t block_k = 0; block_k < num_block_tiles_k - 1; block_k++)
+        {
+            __syncthreads();
+            // gmem->register
             A_block_gmem += BK;
             B_block_gmem += BK * Bgmem_stride;
             gmem2rmem_block<BM * BK / (NUM_THREADS * 8), NUM_THREADS / (BK / 8), BK / 8>(reinterpret_cast<float4*>(A_block_gmem), A_register_from_gmem, K / 8, tid);
             gmem2rmem_block<BK * BN / (NUM_THREADS * 8), NUM_THREADS / (BN / 8), BN / 8>(reinterpret_cast<float4*>(B_block_gmem), B_register_from_gmem, N / 8, tid);
-        }
-        // compute on smem
-        uint32_t A_warp_k_offset = (warp_m * WM * BK) * sizeof(half); 
-        uint32_t B_warp_k_offset = (warp_n * WN) * sizeof(half);
-        for (uint32_t warp_k = 0; warp_k < warp_tiles_per_block_k; warp_k++)
-        {
+
+            // compute on smem
+            // uint32_t A_warp_k_offset = (warp_m * WM * BK) * sizeof(half); 
+            // uint32_t B_warp_k_offset = (warp_n * WN) * sizeof(half);
+            
             // https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-ldmatrix
             // optimize A swizzle index calculation, 目前只能定制化处理，手动展开 64*32   8*4个 88tile
             // ldmatrix改为x4
@@ -123,62 +130,60 @@ kernel_7(
             assert(BK == 32);
             assert(mma_tiles_per_warp_m == 4);
             assert(mma_tiles_per_warp_k == 4);
-            uint32_t row_offset = lane_id % 16;
-            uint32_t col_offset = lane_id / 16 * 8;
-            uint32_t swizzle_offset = swizzle<BK * sizeof(half)>(A_warp_k_offset + (row_offset * BK + col_offset) * sizeof(half));
+            
             uint32_t smem_base = cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(A_block_smem, block_k);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(A_register[0][0][0]), "=r"(A_register[0][0][1]), "=r"(A_register[0][1][0]), "=r"(A_register[0][1][1])
-                : "r"(smem_base + swizzle_offset)
+                : "r"(smem_base + a_swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(A_register[0][2][0]), "=r"(A_register[0][2][1]), "=r"(A_register[0][3][0]), "=r"(A_register[0][3][1])
-                : "r"(smem_base + swizzle_offset ^ 0b100000)
+                : "r"(smem_base + a_swizzle_offset ^ 0b100000)
             );
-            swizzle_offset += 16 * BK * sizeof(half);
+            a_swizzle_offset += 16 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(A_register[1][0][0]), "=r"(A_register[1][0][1]), "=r"(A_register[1][1][0]), "=r"(A_register[1][1][1])
-                : "r"(smem_base + swizzle_offset)
+                : "r"(smem_base + a_swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(A_register[1][2][0]), "=r"(A_register[1][2][1]), "=r"(A_register[1][3][0]), "=r"(A_register[1][3][1])
-                : "r"(smem_base + swizzle_offset ^ 0b100000)
+                : "r"(smem_base + a_swizzle_offset ^ 0b100000)
             );
-            swizzle_offset += 16 * BK * sizeof(half);
+            a_swizzle_offset += 16 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(A_register[2][0][0]), "=r"(A_register[2][0][1]), "=r"(A_register[2][1][0]), "=r"(A_register[2][1][1])
-                : "r"(smem_base + swizzle_offset)
+                : "r"(smem_base + a_swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(A_register[2][2][0]), "=r"(A_register[2][2][1]), "=r"(A_register[2][3][0]), "=r"(A_register[2][3][1])
-                : "r"(smem_base + swizzle_offset ^ 0b100000)
+                : "r"(smem_base + a_swizzle_offset ^ 0b100000)
             );
-            swizzle_offset += 16 * BK * sizeof(half);
+            a_swizzle_offset += 16 * BK * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(A_register[3][0][0]), "=r"(A_register[3][0][1]), "=r"(A_register[3][1][0]), "=r"(A_register[3][1][1])
-                : "r"(smem_base + swizzle_offset)
+                : "r"(smem_base + a_swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(A_register[3][2][0]), "=r"(A_register[3][2][1]), "=r"(A_register[3][3][0]), "=r"(A_register[3][3][1])
-                : "r"(smem_base + swizzle_offset ^ 0b100000)
+                : "r"(smem_base + a_swizzle_offset ^ 0b100000)
             );
-            A_warp_k_offset += WK * sizeof(half);
+            a_swizzle_offset -= 48 * BK * sizeof(half);
 
             // optimize B swizzle index calculation, 目前只能定制化处理，手动展开 32*64   4*8个 88tile
             // ldmatrix改为x4
@@ -186,67 +191,65 @@ kernel_7(
             assert(BN == 128);
             assert(mma_tiles_per_warp_k == 4);
             assert(mma_tiles_per_warp_n == 8);
-            row_offset = lane_id % 8;
-            col_offset = lane_id / 8 * 8;
-            swizzle_offset = swizzle<BN * sizeof(half)>(B_warp_k_offset + (row_offset * BN + col_offset) * sizeof(half));
+            
             smem_base = cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(B_block_smem, block_k);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[0][0]), "=r"(B_register[0][1]), "=r"(B_register[0][2]), "=r"(B_register[0][3])
-                : "r"(smem_base + swizzle_offset)
+                : "r"(smem_base + b_swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[0][4]), "=r"(B_register[0][5]), "=r"(B_register[0][6]), "=r"(B_register[0][7])
-                : "r"(smem_base + swizzle_offset ^ 0b1000000)
+                : "r"(smem_base + b_swizzle_offset ^ 0b1000000)
             );
-            swizzle_offset += 8 * BN * sizeof(half);
+            b_swizzle_offset += 8 * BN * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[1][0]), "=r"(B_register[1][1]), "=r"(B_register[1][2]), "=r"(B_register[1][3])
-                : "r"(smem_base + swizzle_offset)
+                : "r"(smem_base + b_swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[1][4]), "=r"(B_register[1][5]), "=r"(B_register[1][6]), "=r"(B_register[1][7])
-                : "r"(smem_base + swizzle_offset ^ 0b1000000)
+                : "r"(smem_base + b_swizzle_offset ^ 0b1000000)
             );
-            swizzle_offset += 8 * BN * sizeof(half);
+            b_swizzle_offset += 8 * BN * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[2][0]), "=r"(B_register[2][1]), "=r"(B_register[2][2]), "=r"(B_register[2][3])
-                : "r"(smem_base + swizzle_offset)
+                : "r"(smem_base + b_swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[2][4]), "=r"(B_register[2][5]), "=r"(B_register[2][6]), "=r"(B_register[2][7])
-                : "r"(smem_base + swizzle_offset ^ 0b1000000)
+                : "r"(smem_base + b_swizzle_offset ^ 0b1000000)
             );
-            swizzle_offset += 8 * BN * sizeof(half);
+            b_swizzle_offset += 8 * BN * sizeof(half);
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[3][0]), "=r"(B_register[3][1]), "=r"(B_register[3][2]), "=r"(B_register[3][3])
-                : "r"(smem_base + swizzle_offset)
+                : "r"(smem_base + b_swizzle_offset)
             );
             asm volatile (
                 "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
                 "{%0, %1, %2, %3}, [%4];"
                 : "=r"(B_register[3][4]), "=r"(B_register[3][5]), "=r"(B_register[3][6]), "=r"(B_register[3][7])
-                : "r"(smem_base + swizzle_offset ^ 0b1000000)
+                : "r"(smem_base + b_swizzle_offset ^ 0b1000000)
             );
-            B_warp_k_offset += WK * BN * sizeof(half);
+            b_swizzle_offset -= 24 * BN * sizeof(half);
 
 
 
-            // 进行mma计算 https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-mma 
-            // k移到外层循环，防止内层指令间有依赖 
+            // 进行mma计算 https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-mma   
+            // k移到外层循环，防止内层指令间有依赖  
             for (uint32_t mma_k = 0; mma_k < mma_tiles_per_warp_k; mma_k++)
             {  
                 for (uint32_t mma_m = 0; mma_m < mma_tiles_per_warp_m; mma_m++)
@@ -261,26 +264,25 @@ kernel_7(
                         "{%7, %8, %9, %10};"
                         : "=f"(acc_register[mma_m][mma_n].x), "=f"(acc_register[mma_m][mma_n].y), "=f"(acc_register[mma_m][mma_n].z), "=f"(acc_register[mma_m][mma_n].w)
                         : "r"(A_register[mma_m][mma_k][0]), "r"(A_register[mma_m][mma_k][1]),
-                          "r"(B_register[mma_k][mma_n]),
-                          "f"(acc_register[mma_m][mma_n].x), "f"(acc_register[mma_m][mma_n].y), "f"(acc_register[mma_m][mma_n].z), "f"(acc_register[mma_m][mma_n].w)
+                        "r"(B_register[mma_k][mma_n]),
+                        "f"(acc_register[mma_m][mma_n].x), "f"(acc_register[mma_m][mma_n].y), "f"(acc_register[mma_m][mma_n].z), "f"(acc_register[mma_m][mma_n].w)
                         );
                     }
                 }
             }
-        }
+            
 
-        // rmem to smem
-        if (block_k < num_block_tiles_k - 1) {
+            // rmem to smem
             rmem2smem_block<BM * BK / (NUM_THREADS * 8), NUM_THREADS / (BK / 8), BK / 8>(A_register_from_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(A_block_smem, block_k + 1), tid);
             rmem2smem_block<BK * BN / (NUM_THREADS * 8), NUM_THREADS / (BN / 8), BN / 8>(B_register_from_gmem, cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(B_block_smem, block_k + 1), tid);       
         }
     }
 
+    __syncthreads();
     // load C from gmem to C_register, scale C_register by beta and add to acc_register, and write acc_register to D
     uint32_t C_register[mma_tiles_per_warp_m][mma_tiles_per_warp_n][2];
     half (&C_register_) [mma_tiles_per_warp_m][mma_tiles_per_warp_n][4] = reinterpret_cast<half(&)[mma_tiles_per_warp_m][mma_tiles_per_warp_n][4]>(C_register);
-
-    for (uint32_t mma_m = 0; mma_m < mma_tiles_per_warp_m; mma_m++)
+    for (uint32_t mma_m = 0; mma_m < mma_tiles_per_warp_m * 2; mma_m++)
     {
         for (uint32_t mma_n = 0; mma_n < mma_tiles_per_warp_n; mma_n++)
         { 
@@ -289,6 +291,180 @@ kernel_7(
 
             half* C_mma_tile = C + (row_offset * CDgmem_stride + col_offset);
             gmem2rmem_m16n8(C_mma_tile, C_register[mma_m][mma_n], CDgmem_stride, lane_id);
+        }
+    }
+
+
+
+    // compute on smem 
+    uint32_t A_warp_k_offset = (warp_m * WM * BK) * sizeof(half); 
+    uint32_t B_warp_k_offset = (warp_n * WN) * sizeof(half);
+    for (uint32_t warp_k = 0; warp_k < warp_tiles_per_block_k; warp_k++)
+    {
+        // https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-ldmatrix
+        // optimize A swizzle index calculation, 目前只能定制化处理，手动展开 64*32   8*4个 88tile
+        // ldmatrix改为x4
+        // 其实蛮简单，一次处理2 * 2个 88tile，向右循环一次，向下循环4次
+        // https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-ldmatrix
+        assert(BK == 32);
+        assert(mma_tiles_per_warp_m == 4);
+        assert(mma_tiles_per_warp_k == 4);
+        uint32_t row_offset = lane_id % 16;
+        uint32_t col_offset = lane_id / 16 * 8;
+        uint32_t swizzle_offset = swizzle<BK * sizeof(half)>(A_warp_k_offset + (row_offset * BK + col_offset) * sizeof(half));
+        uint32_t smem_base = cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(A_block_smem, num_block_tiles_k - 1);
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(A_register[0][0][0]), "=r"(A_register[0][0][1]), "=r"(A_register[0][1][0]), "=r"(A_register[0][1][1])
+            : "r"(smem_base + swizzle_offset)
+        );
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(A_register[0][2][0]), "=r"(A_register[0][2][1]), "=r"(A_register[0][3][0]), "=r"(A_register[0][3][1])
+            : "r"(smem_base + swizzle_offset ^ 0b100000)
+        );
+        swizzle_offset += 16 * BK * sizeof(half);
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(A_register[1][0][0]), "=r"(A_register[1][0][1]), "=r"(A_register[1][1][0]), "=r"(A_register[1][1][1])
+            : "r"(smem_base + swizzle_offset)
+        );
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(A_register[1][2][0]), "=r"(A_register[1][2][1]), "=r"(A_register[1][3][0]), "=r"(A_register[1][3][1])
+            : "r"(smem_base + swizzle_offset ^ 0b100000)
+        );
+        swizzle_offset += 16 * BK * sizeof(half);
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(A_register[2][0][0]), "=r"(A_register[2][0][1]), "=r"(A_register[2][1][0]), "=r"(A_register[2][1][1])
+            : "r"(smem_base + swizzle_offset)
+        );
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(A_register[2][2][0]), "=r"(A_register[2][2][1]), "=r"(A_register[2][3][0]), "=r"(A_register[2][3][1])
+            : "r"(smem_base + swizzle_offset ^ 0b100000)
+        );
+        swizzle_offset += 16 * BK * sizeof(half);
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(A_register[3][0][0]), "=r"(A_register[3][0][1]), "=r"(A_register[3][1][0]), "=r"(A_register[3][1][1])
+            : "r"(smem_base + swizzle_offset)
+        );
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.shared.b16"
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(A_register[3][2][0]), "=r"(A_register[3][2][1]), "=r"(A_register[3][3][0]), "=r"(A_register[3][3][1])
+            : "r"(smem_base + swizzle_offset ^ 0b100000)
+        );
+        A_warp_k_offset += WK * sizeof(half);
+
+        // optimize B swizzle index calculation, 目前只能定制化处理，手动展开 32*64   4*8个 88tile
+        // ldmatrix改为x4
+        // 很简单，一次处理1 * 4个 88tile，向右循环一次，向下循环4次
+        assert(BN == 128);
+        assert(mma_tiles_per_warp_k == 4);
+        assert(mma_tiles_per_warp_n == 8);
+        row_offset = lane_id % 8;
+        col_offset = lane_id / 8 * 8;
+        swizzle_offset = swizzle<BN * sizeof(half)>(B_warp_k_offset + (row_offset * BN + col_offset) * sizeof(half));
+        smem_base = cal_smem_addr<(BM * BK + BK * BN) * sizeof(half)>(B_block_smem, num_block_tiles_k - 1);
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(B_register[0][0]), "=r"(B_register[0][1]), "=r"(B_register[0][2]), "=r"(B_register[0][3])
+            : "r"(smem_base + swizzle_offset)
+        );
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(B_register[0][4]), "=r"(B_register[0][5]), "=r"(B_register[0][6]), "=r"(B_register[0][7])
+            : "r"(smem_base + swizzle_offset ^ 0b1000000)
+        );
+        swizzle_offset += 8 * BN * sizeof(half);
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(B_register[1][0]), "=r"(B_register[1][1]), "=r"(B_register[1][2]), "=r"(B_register[1][3])
+            : "r"(smem_base + swizzle_offset)
+        );
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(B_register[1][4]), "=r"(B_register[1][5]), "=r"(B_register[1][6]), "=r"(B_register[1][7])
+            : "r"(smem_base + swizzle_offset ^ 0b1000000)
+        );
+        swizzle_offset += 8 * BN * sizeof(half);
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(B_register[2][0]), "=r"(B_register[2][1]), "=r"(B_register[2][2]), "=r"(B_register[2][3])
+            : "r"(smem_base + swizzle_offset)
+        );
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(B_register[2][4]), "=r"(B_register[2][5]), "=r"(B_register[2][6]), "=r"(B_register[2][7])
+            : "r"(smem_base + swizzle_offset ^ 0b1000000)
+        );
+        swizzle_offset += 8 * BN * sizeof(half);
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(B_register[3][0]), "=r"(B_register[3][1]), "=r"(B_register[3][2]), "=r"(B_register[3][3])
+            : "r"(smem_base + swizzle_offset)
+        );
+        asm volatile (
+            "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 "
+            "{%0, %1, %2, %3}, [%4];"
+            : "=r"(B_register[3][4]), "=r"(B_register[3][5]), "=r"(B_register[3][6]), "=r"(B_register[3][7])
+            : "r"(smem_base + swizzle_offset ^ 0b1000000)
+        );
+        B_warp_k_offset += WK * BN * sizeof(half);
+
+
+
+        // 进行mma计算 https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-mma   
+        // k移到外层循环，防止内层指令间有依赖  
+        for (uint32_t mma_k = 0; mma_k < mma_tiles_per_warp_k; mma_k++)
+        {  
+            for (uint32_t mma_m = 0; mma_m < mma_tiles_per_warp_m; mma_m++)
+            {
+                for (uint32_t mma_n = 0; mma_n < mma_tiles_per_warp_n; mma_n++)
+                {
+                    asm volatile (
+                    "mma.sync.aligned.m16n8k8.row.col.f32.f16.f16.f32"
+                    "{%0, %1, %2, %3}, "
+                    "{%4, %5}, "
+                    "{%6}, "
+                    "{%7, %8, %9, %10};"
+                    : "=f"(acc_register[mma_m][mma_n].x), "=f"(acc_register[mma_m][mma_n].y), "=f"(acc_register[mma_m][mma_n].z), "=f"(acc_register[mma_m][mma_n].w)
+                    : "r"(A_register[mma_m][mma_k][0]), "r"(A_register[mma_m][mma_k][1]),
+                    "r"(B_register[mma_k][mma_n]),
+                    "f"(acc_register[mma_m][mma_n].x), "f"(acc_register[mma_m][mma_n].y), "f"(acc_register[mma_m][mma_n].z), "f"(acc_register[mma_m][mma_n].w)
+                    );
+                }
+            }
+        }
+    }
+
+
+    
+
+    for (uint32_t mma_m = 0; mma_m < mma_tiles_per_warp_m; mma_m++)
+    {
+        for (uint32_t mma_n = 0; mma_n < mma_tiles_per_warp_n; mma_n++)
+        { 
+            uint32_t row_offset = block_m * BM + warp_m * WM + mma_m * MMA_M;
+            uint32_t col_offset = block_n * BN + warp_n * WN + mma_n * MMA_N;
+
             
             acc_register[mma_m][mma_n].x = acc_register[mma_m][mma_n].x * alpha + __half2float(C_register_[mma_m][mma_n][0]) * beta;
             acc_register[mma_m][mma_n].y = acc_register[mma_m][mma_n].y * alpha + __half2float(C_register_[mma_m][mma_n][1]) * beta;
